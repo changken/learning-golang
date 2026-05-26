@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -9,29 +10,67 @@ import (
 )
 
 type Task struct {
-	ID   int
-	Name string
-	Done bool
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+	Done bool   `json:"done"`
 }
 
-// in-memory store
 var tasks []Task
 var nextID = 1
 
-// TODO 1: 實作 listCmd
-// 印出所有 tasks，格式：[x] 1. task name 或 [ ] 1. task name
-// 提示：cobra.Command{Use: "list", Short: "...", Run: func(cmd, args){...}}
+const dbFile = "tasks.json"
+
+// saveTasks 將 tasks 儲存到 JSON 檔案
+func saveTasks() {
+	data, err := json.MarshalIndent(tasks, "", "  ")
+	if err != nil {
+		fmt.Println("Error encoding tasks:", err)
+		return
+	}
+	err = os.WriteFile(dbFile, data, 0644)
+	if err != nil {
+		fmt.Println("Error saving tasks:", err)
+	}
+}
+
+// loadTasks 從 JSON 檔案讀取 tasks
+func loadTasks() {
+	if _, err := os.Stat(dbFile); os.IsNotExist(err) {
+		return
+	}
+
+	data, err := os.ReadFile(dbFile)
+	if err != nil {
+		fmt.Println("Error reading tasks:", err)
+		return
+	}
+
+	err = json.Unmarshal(data, &tasks)
+	if err != nil {
+		fmt.Println("Error parsing tasks:", err)
+		return
+	}
+
+	// 找出目前最大的 ID，確保下一個 ID 是正確的
+	for _, t := range tasks {
+		if t.ID >= nextID {
+			nextID = t.ID + 1
+		}
+	}
+}
+
 var listCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all tasks",
 	Run: func(cmd *cobra.Command, args []string) {
+		loadTasks()
 		if len(tasks) == 0 {
 			fmt.Println("No tasks yet.")
 			return
 		}
 		for _, t := range tasks {
 			status := "[ ]"
-			if t.Done == true {
+			if t.Done {
 				status = "[x]"
 			}
 			fmt.Printf("%s %d. %s\n", status, t.ID, t.Name)
@@ -39,32 +78,31 @@ var listCmd = &cobra.Command{
 	},
 }
 
-// TODO 2: 實作 addCmd
-// 從 --name flag 取得 task 名稱，加入 tasks slice
-// 提示：cmd.Flags().StringP("name", "n", "", "Task name")
 var addCmd = &cobra.Command{
 	Use:   "add",
 	Short: "Add a new task",
 	Run: func(cmd *cobra.Command, args []string) {
+		loadTasks()
 		name, _ := cmd.Flags().GetString("name")
 		if name == "" {
 			fmt.Println("Error: --name is required")
 			os.Exit(1)
 		}
+
 		task := Task{ID: nextID, Name: name, Done: false}
-		nextID++
 		tasks = append(tasks, task)
+		nextID++
+
+		saveTasks()
 		fmt.Printf("Added task %d: %s\n", task.ID, task.Name)
 	},
 }
 
-// TODO 3: 實作 doneCmd
-// 從 --id flag 取得 task ID，將對應 task 的 Done 設為 true
-// 找不到印出 "task not found"
 var doneCmd = &cobra.Command{
 	Use:   "done",
 	Short: "Mark a task as done",
 	Run: func(cmd *cobra.Command, args []string) {
+		loadTasks()
 		idStr, _ := cmd.Flags().GetString("id")
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
@@ -75,6 +113,7 @@ var doneCmd = &cobra.Command{
 		for i := range tasks {
 			if tasks[i].ID == id {
 				tasks[i].Done = true
+				saveTasks()
 				fmt.Printf("Task %d marked as done!\n", id)
 				return
 			}
@@ -83,27 +122,19 @@ var doneCmd = &cobra.Command{
 	},
 }
 
-// rootCmd 是 CLI 的進入點
 var rootCmd = &cobra.Command{
 	Use:   "tasks",
 	Short: "A simple task manager CLI",
 }
 
 func main() {
-	// TODO 4: 幫 addCmd 加上 --name flag（shorthand "n"，預設空字串）
-	// 提示：addCmd.Flags().StringP("name", "n", "", "Task name")
 	addCmd.Flags().StringP("name", "n", "", "Task name")
-
-	// TODO 5: 幫 doneCmd 加上 --id flag（shorthand "i"，預設空字串）
 	doneCmd.Flags().StringP("id", "i", "", "Task ID")
 
-	// TODO 6: 把三個子命令加入 rootCmd
-	// 提示：rootCmd.AddCommand(...)
 	rootCmd.AddCommand(listCmd)
 	rootCmd.AddCommand(addCmd)
 	rootCmd.AddCommand(doneCmd)
 
-	// TODO 7: 執行 rootCmd，處理 error
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println(err)
 		os.Exit(1)

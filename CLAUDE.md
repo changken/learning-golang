@@ -1,0 +1,1 @@
+D:/repo/learning-golang/AGENTS.md
